@@ -13,10 +13,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Locate Android project
+        id: find_project
+        run: |
+          SETTINGS=$(find . -maxdepth 4 -name "settings.gradle.kts" | head -n 1)
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::settings.gradle.kts not found in repo!"
+            ls -la
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Found project at: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Setup Android SDK
         run: |
@@ -30,6 +48,7 @@ jobs:
           fi
 
       - name: Restore debug keystore
+        working-directory: ${{ steps.find_project.outputs.dir }}
         run: |
           if [ -f debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
@@ -38,12 +57,17 @@ jobs:
           fi
 
       - name: Build Debug APK
+        working-directory: ${{ steps.find_project.outputs.dir }}
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew :app:assembleDebug --no-daemon
+          else
+            gradle :app:assembleDebug --no-daemon
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: HealthyAthlete-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.find_project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
